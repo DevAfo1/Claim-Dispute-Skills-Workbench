@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile and default dispute preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in account menu.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "defaultState": {
+          "type": "string",
+          "description": "Two-letter US state or DC code.",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "defaultAppealLevel": {
+          "type": "string",
+          "description": "Default appeal level selected in the dispute pipeline.",
+          "enum": ["internal_review", "external_review", "state_board"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "defaultState",
+        "defaultAppealLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedDispute": {
+      "title": "SavedDispute",
+      "description": "Saved insurance claim dispute snapshot including raw EOB input, classification metadata, deadline date, and appeal letter draft.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable dispute title.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "claimId": {
+          "type": "string",
+          "description": "Parsed claim identifier from EOB.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "payerName": {
+          "type": "string",
+          "description": "Insurance payer name.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "patientName": {
+          "type": "string",
+          "description": "Patient name associated with the claim.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "providerName": {
+          "type": "string",
+          "description": "Rendering provider or clinic name.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "stateCode": {
+          "type": "string",
+          "description": "Two-letter US state or DC code.",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "appealLevel": {
+          "type": "string",
+          "description": "Selected appeal review tier.",
+          "enum": ["internal_review", "external_review", "state_board"]
+        },
+        "denialDateOverride": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD denial date override.",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$"
+        },
+        "primaryReason": {
+          "type": "string",
+          "description": "Classified denial category.",
+          "enum": [
+            "medical_necessity",
+            "coding_error",
+            "eligibility",
+            "authorization",
+            "timely_filing",
+            "coordination_of_benefits",
+            "bundling",
+            "other"
+          ]
+        },
+        "carcCodes": {
+          "type": "array",
+          "description": "Bounded list of up to 10 extracted CARC denial codes."
+        },
+        "appealable": {
+          "type": "boolean",
+          "description": "Whether the denial is typically appealable."
+        },
+        "deadlineDate": {
+          "type": "string",
+          "description": "Computed YYYY-MM-DD appeal deadline date or empty string.",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Dispute workflow status.",
+          "enum": ["draft", "ready_to_send", "submitted", "archived"]
+        },
+        "eobText": {
+          "type": "string",
+          "description": "Raw EOB text used as pipeline input.",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "additionalEvidence": {
+          "type": "string",
+          "description": "Optional newline-separated additional evidence items.",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "letterMarkdown": {
+          "type": "string",
+          "description": "Drafted markdown appeal letter text.",
+          "minLength": 0,
+          "maxLength": 25000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "claimId",
+        "payerName",
+        "patientName",
+        "providerName",
+        "stateCode",
+        "appealLevel",
+        "denialDateOverride",
+        "primaryReason",
+        "carcCodes",
+        "appealable",
+        "deadlineDate",
+        "status",
+        "eobText",
+        "additionalEvidence",
+        "letterMarkdown",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated user profiles and default settings (owner-only access; no collection listing)."
+    },
+    "/disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/SavedDispute" },
+      "description": "Private saved insurance claim disputes owned by individual users."
+    }
+  }
+}

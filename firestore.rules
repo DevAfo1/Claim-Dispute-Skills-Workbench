@@ -1,0 +1,255 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidStateCode(code) {
+      return code is string && code.size() == 2 && code.matches('^[A-Z]{2}$');
+    }
+
+    function isValidAppealLevel(level) {
+      return level is string && level in ['internal_review', 'external_review', 'state_board'];
+    }
+
+    function isValidDenialCategory(reason) {
+      return reason is string && reason in [
+        'medical_necessity',
+        'coding_error',
+        'eligibility',
+        'authorization',
+        'timely_filing',
+        'coordination_of_benefits',
+        'bundling',
+        'other'
+      ];
+    }
+
+    function isValidDisputeStatus(status) {
+      return status is string && status in ['draft', 'ready_to_send', 'submitted', 'archived'];
+    }
+
+    function isValidOptionalIsoDate(val) {
+      return val is string && val.size() <= 10 && val.matches('^(|\\d{4}-\\d{2}-\\d{2})$');
+    }
+
+    function isValidCarcList(items) {
+      return items is list
+        && items.size() <= 10
+        && (items.size() == 0 || (items[0] is string && items[0].size() <= 12));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'defaultState',
+          'defaultAppealLevel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'defaultState',
+          'defaultAppealLevel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && isValidStateCode(data.defaultState)
+        && isValidAppealLevel(data.defaultAppealLevel)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedDispute(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'claimId',
+          'payerName',
+          'patientName',
+          'providerName',
+          'stateCode',
+          'appealLevel',
+          'denialDateOverride',
+          'primaryReason',
+          'carcCodes',
+          'appealable',
+          'deadlineDate',
+          'status',
+          'eobText',
+          'additionalEvidence',
+          'letterMarkdown',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'claimId',
+          'payerName',
+          'patientName',
+          'providerName',
+          'stateCode',
+          'appealLevel',
+          'denialDateOverride',
+          'primaryReason',
+          'carcCodes',
+          'appealable',
+          'deadlineDate',
+          'status',
+          'eobText',
+          'additionalEvidence',
+          'letterMarkdown',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.claimId is string && data.claimId.size() <= 80
+        && data.payerName is string && data.payerName.size() <= 160
+        && data.patientName is string && data.patientName.size() <= 160
+        && data.providerName is string && data.providerName.size() <= 160
+        && isValidStateCode(data.stateCode)
+        && isValidAppealLevel(data.appealLevel)
+        && isValidOptionalIsoDate(data.denialDateOverride)
+        && isValidDenialCategory(data.primaryReason)
+        && isValidCarcList(data.carcCodes)
+        && data.appealable is bool
+        && isValidOptionalIsoDate(data.deadlineDate)
+        && isValidDisputeStatus(data.status)
+        && data.eobText is string && data.eobText.size() >= 1 && data.eobText.size() <= 20000
+        && data.additionalEvidence is string && data.additionalEvidence.size() <= 4000
+        && data.letterMarkdown is string && data.letterMarkdown.size() <= 25000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{userId} (PII Isolated, Owner-Only, No Listing) ----------
+    match /users/{userId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email',
+          'displayName',
+          'defaultState',
+          'defaultAppealLevel',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---------- /disputes/{disputeId} (Owner-Scoped, Action-Based, Terminal Lock) ----------
+    match /disputes/{disputeId} {
+      allow get: if isVerifiedUser()
+        && isValidId(disputeId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(disputeId)
+        && isValidSavedDispute(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(disputeId)
+        && isValidSavedDispute(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'archived'
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Edit dispute content while active
+          (existing().status in ['draft', 'ready_to_send']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'claimId',
+              'payerName',
+              'patientName',
+              'providerName',
+              'stateCode',
+              'appealLevel',
+              'denialDateOverride',
+              'primaryReason',
+              'carcCodes',
+              'appealable',
+              'deadlineDate',
+              'status',
+              'eobText',
+              'additionalEvidence',
+              'letterMarkdown',
+              'updatedAt'
+            ]))
+          ||
+          // Action 2: Transition status (e.g., submitted -> archived)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(disputeId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

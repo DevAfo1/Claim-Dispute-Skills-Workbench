@@ -1,0 +1,6 @@
+{
+  "name": "Claim Dispute Skills Workbench",
+  "description": "Deterministic insurance claim dispute toolkit with EOB parsing, CARC/RARC classification, 50-state appeal deadlines, letter drafting, and regression test harness.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
